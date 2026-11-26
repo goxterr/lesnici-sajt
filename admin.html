@@ -2354,6 +2354,7 @@
             <span>Selektuj sve</span>
           </label>
           <button class="filter-chip active" data-filter="all" onclick="setFilter('all')">Sve</button>
+          <button class="filter-chip" data-filter="active" onclick="setFilter('active')" title="Sve koje nisu i plaćene i preuzete">Aktivni</button>
           <button class="filter-chip" data-filter="unpaid" onclick="setFilter('unpaid')">Neplaćeno</button>
           <button class="filter-chip" data-filter="not-picked" onclick="setFilter('not-picked')">Nije preuzeto</button>
           <button class="filter-chip" data-filter="done" onclick="setFilter('done')">Završeno</button>
@@ -3008,11 +3009,19 @@
   function getFilteredOrders() {
     const searchTerm = document.getElementById('searchInput').value.toLowerCase();
     // filter "Završeno" bez ručnog sortiranja: gore onaj ko je poslednji završio
-    const sorter = (currentFilter === 'done' && !sortKey) ? (list => list.sort(byDoneDesc)) : applySort;
+    // bez ručnog sortiranja: nezavršene po datumu porudžbine (novije gore), a završene ispod njih,
+    // po vremenu završetka (gore onaj ko je poslednji završio)
+    const isDoneO = o => o.paid !== '' && o.picked;
+    const byOrderDesc = (a, b) => (dateValue(b.date) - dateValue(a.date)) || (b.id - a.id);
+    const sorter = sortKey ? applySort : (list => [
+      ...list.filter(o => !isDoneO(o)).sort(byOrderDesc),
+      ...list.filter(isDoneO).sort(byDoneDesc)
+    ]);
     return sorter(orders.filter(o => {
       if (currentFilter === 'unpaid' && o.paid !== '') return false;
       if (currentFilter === 'not-picked' && o.picked) return false;
       if (currentFilter === 'done' && !(o.paid !== '' && o.picked)) return false;
+      if (currentFilter === 'active' && (o.paid !== '' && o.picked)) return false;     // fali bar jedan korak
       if (searchTerm) {
         const match = String(o.name).toLowerCase().includes(searchTerm) || 
                       String(o.office).toLowerCase().includes(searchTerm) ||
