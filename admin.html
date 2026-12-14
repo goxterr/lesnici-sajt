@@ -2266,6 +2266,42 @@
 
   /* sirovi lešnici podebljani u listi porudžbina */
   .raw-item { font-weight: 800; color: var(--ink); }
+
+  /* ---------- mama: filteri, zbir, dug ---------- */
+  .filter-chip.mom-chip { border-color: #b9d4ae; color: #2f6a3b; }
+  .filter-chip.mom-chip.active { background: #3d7a4a; border-color: #3d7a4a; color: white; }
+  .mom-summary { border-radius: 12px; padding: 10px 14px; margin-bottom: 10px; font-size: 14px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+  .mom-summary.no { background: #fdf3e2; border: 1.5px solid #ecc98b; color: #6b4a10; }
+  .mom-summary.yes { background: #edf5ea; border: 1.5px solid #b9d4ae; color: #2f6a3b; }
+  .mom-summary .ms-split { font-size: 12.5px; opacity: 0.9; }
+  .mom-summary .ok { color: #2f6a3b; }
+  .mom-debt { border-radius: 12px; padding: 12px 16px; margin-bottom: 12px; background: #fdf3e2; border: 1.5px solid #ecc98b; color: #6b4a10; }
+  .mom-debt.zero { background: #edf5ea; border-color: #b9d4ae; color: #2f6a3b; }
+  .mom-debt.over { background: #e8f0fb; border-color: #a9c1e6; color: #24467a; }
+  .md-main { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .md-label { font-family: 'Caveat', cursive; font-size: 21px; }
+  .md-value { font-family: 'Fraunces', serif; font-size: 28px; line-height: 1.1; }
+  .md-split { display: flex; flex-wrap: wrap; gap: 2px 18px; font-size: 12.5px; margin-top: 4px; }
+  .md-note { font-size: 11.5px; margin-top: 4px; opacity: 0.8; }
+  .debt-ledger { margin-bottom: 12px; border: 1px solid var(--husk); border-radius: 12px; background: white; }
+  .debt-ledger summary { cursor: pointer; padding: 9px 14px; font-weight: 600; font-size: 14px; color: var(--ink-2); }
+  .debt-ledger summary span { font-weight: 400; color: var(--ink-3); font-size: 12.5px; }
+  .debt-list { padding: 0 14px 10px; max-height: 320px; overflow-y: auto; }
+  .dl-row { display: grid; grid-template-columns: 84px 1fr auto 104px; gap: 10px; align-items: baseline; padding: 6px 0; border-top: 1px dashed #efe6d5; font-size: 13px; }
+  .dl-date { color: var(--ink-3); font-size: 12px; }
+  .dl-text i { color: var(--ink-3); font-size: 11.5px; }
+  .dl-amt { font-weight: 700; white-space: nowrap; text-align: right; }
+  .dl-amt.plus { color: #9b4a10; }
+  .dl-amt.minus { color: #2f6a3b; }
+  .dl-bal { text-align: right; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  @media (max-width: 800px) {
+    .md-value { font-size: 24px; }
+    .dl-row { grid-template-columns: 1fr auto; gap: 2px 8px; }
+    .dl-date { grid-column: 1; }
+    .dl-text { grid-column: 1 / -1; grid-row: 2; }
+    .dl-amt { grid-column: 2; grid-row: 1; }
+    .dl-bal { grid-column: 2; grid-row: 3; font-size: 12px; }
+  }
 </style>
 </head>
 <body>
@@ -2358,6 +2394,8 @@
           <button class="filter-chip" data-filter="unpaid" onclick="setFilter('unpaid')">Neplaćeno</button>
           <button class="filter-chip" data-filter="not-picked" onclick="setFilter('not-picked')">Nije preuzeto</button>
           <button class="filter-chip" data-filter="done" onclick="setFilter('done')">Završeno</button>
+          <button class="filter-chip mom-chip" data-filter="mom-no" onclick="setFilter('mom-no')" title="Novac još nije prebačen mami">Nije prebačeno mami</button>
+          <button class="filter-chip mom-chip" data-filter="mom-yes" onclick="setFilter('mom-yes')" title="Novac je prebačen mami">Prebačeno mami</button>
         </div>
         <div class="search-wrap">
           <input type="text" class="search-input" id="searchInput" placeholder="🔍 Pretraži po imenu ili biznisu..." oninput="resetPaging(); renderOrdersTable(); paintSearchClear()">
@@ -2375,6 +2413,8 @@
           <option value="items:desc">najviše kg</option>
         </select>
       </div>
+
+      <div class="mom-summary" id="momSummary" hidden></div>
 
       <div class="bulk-toolbar" id="bulkToolbar" style="display:none">
         <div class="bulk-left">
@@ -2481,8 +2521,13 @@
             </div>
             <button type="button" class="rcv-save" id="rcvSaveBtn" onclick="saveReceipt()">Sačuvaj prijem</button>
           </div>
+          <div class="mom-debt" id="momDebt"></div>
           <div class="rcv-need" id="rcvNeed"></div>
           <table class="rcv-stock" id="rcvStock" aria-label="Stanje lešnika"></table>
+          <details class="debt-ledger" id="debtLedgerWrap">
+            <summary>Kartica duga mami <span>(zaduženja i razduženja)</span></summary>
+            <div class="debt-list" id="debtLedger"></div>
+          </details>
           <div class="jr-list" id="rcvList"></div>
         </section>
 
@@ -3022,6 +3067,8 @@
       if (currentFilter === 'not-picked' && o.picked) return false;
       if (currentFilter === 'done' && !(o.paid !== '' && o.picked)) return false;
       if (currentFilter === 'active' && (o.paid !== '' && o.picked)) return false;     // fali bar jedan korak
+      if (currentFilter === 'mom-no' && o.mom) return false;
+      if (currentFilter === 'mom-yes' && !o.mom) return false;
       if (searchTerm) {
         const match = String(o.name).toLowerCase().includes(searchTerm) || 
                       String(o.office).toLowerCase().includes(searchTerm) ||
@@ -3173,11 +3220,33 @@
     renderOrdersTable();
   }
 
+  // zbir iznad tabele kad je uključen filter za mamu
+  function paintMomSummary(list) {
+    const box = document.getElementById('momSummary');
+    if (currentFilter !== 'mom-no' && currentFilter !== 'mom-yes') { box.hidden = true; return; }
+    const din = n => Math.round(n).toLocaleString('sr') + ' din';
+    const sum = l => l.reduce((a, o) => a + (Number(o.total) || 0), 0);
+    const n = list.length;
+    const word = n % 10 === 1 && n % 100 !== 11 ? 'porudžbina' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'porudžbine' : 'porudžbina');
+    box.hidden = false;
+    if (currentFilter === 'mom-no') {
+      const ready = sum(list.filter(o => o.paid !== ''));
+      const notPaid = sum(list.filter(o => o.paid === ''));
+      box.className = 'mom-summary no';
+      box.innerHTML = `<b>Nije prebačeno mami:</b> ${n} ${word} · <b>${din(sum(list))}</b>
+        <span class="ms-split">od toga <b class="ok">${din(ready)}</b> već naplaćeno, možeš odmah da prebaciš · ${din(notPaid)} još nije naplaćeno</span>`;
+    } else {
+      box.className = 'mom-summary yes';
+      box.innerHTML = `<b>Prebačeno mami:</b> ${n} ${word} · <b>${din(sum(list))}</b>`;
+    }
+  }
+
   function renderOrdersTable() {
     const container = document.getElementById('ordersBody');
     const allFiltered = getFilteredOrders();
     const filtered = allFiltered.slice(0, visibleCount);
     paintLoadMore(allFiltered.length);
+    paintMomSummary(allFiltered);
     
     if (filtered.length === 0) {
       container.innerHTML = '<div class="empty-state">~ nema porudžbina po ovim kriterijumima ~</div>';
@@ -3780,7 +3849,65 @@
     Object.values(f).forEach(x => { x.stock = x.got - x.out; x.after = x.stock - x.wait; });
     return f;
   }
+  // DUG MAMI: zaduženje = primljeni kg × cena u trenutku prijema; razduženje = porudžbine označene M
+  function curPrice(id) {
+    const p = (products || []).find(x => String(x.id).toLowerCase() === id);
+    return p ? Number(p.price) || 0 : 0;
+  }
+  function momDebtData() {
+    const rows = [];
+    receipts.forEach(r => {
+      const pp = r.pricePeceni != null ? r.pricePeceni : curPrice('peceni');
+      const ps = r.priceSirovi != null ? r.priceSirovi : curPrice('sirovi');
+      const amt = r.peceni * pp + r.sirovi * ps;
+      if (amt > 0) rows.push({ date: r.date, plus: amt, text: `Prijem: ${[r.peceni ? r.peceni + ' kg pečeni' : '', r.sirovi ? r.sirovi + ' kg sirovi' : ''].filter(Boolean).join(' · ')}`, est: r.pricePeceni == null });
+    });
+    // prebacivanja grupisana po danu
+    const byDay = {};
+    orders.filter(o => o.mom).forEach(o => {
+      const d = String(o.mom).slice(0, 10);
+      (byDay[d] = byDay[d] || []).push(o);
+    });
+    Object.entries(byDay).forEach(([d, list]) => {
+      rows.push({ date: d, minus: list.reduce((a, o) => a + (Number(o.total) || 0), 0), text: `Prebačeno mami: ${list.length} ${list.length % 10 === 1 && list.length % 100 !== 11 ? 'porudžbina' : (list.length % 10 >= 2 && list.length % 10 <= 4 && (list.length % 100 < 12 || list.length % 100 > 14) ? 'porudžbine' : 'porudžbina')} (${list.slice(0, 4).map(o => o.name).join(', ')}${list.length > 4 ? ' …' : ''})` });
+    });
+    const key = d => { const m = String(d).match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/); return m ? +m[3] * 10000 + +m[2] * 100 + +m[1] : 0; };
+    rows.sort((a, b) => key(a.date) - key(b.date) || (a.plus ? -1 : 1));   // isti dan: prvo prijem pa prebacivanje
+    let bal = 0;
+    rows.forEach(r => { bal += (r.plus || 0) - (r.minus || 0); r.bal = bal; });
+    const charged = rows.reduce((a, r) => a + (r.plus || 0), 0);
+    const paidOff = rows.reduce((a, r) => a + (r.minus || 0), 0);
+    return { rows, charged, paidOff, debt: charged - paidOff, anyEst: rows.some(r => r.est) };
+  }
+  function renderMomDebt() {
+    const D = momDebtData();
+    const din = n => Math.round(n).toLocaleString('sr') + ' din';
+    const box = document.getElementById('momDebt');
+    const over = D.debt < 0;
+    box.className = 'mom-debt' + (over ? ' over' : (D.debt === 0 ? ' zero' : ''));
+    box.innerHTML = `
+      <div class="md-main">
+        <span class="md-label">${over ? 'Mama tebi duguje' : 'Dug mami'}</span>
+        <b class="md-value">${din(Math.abs(D.debt))}</b>
+      </div>
+      <div class="md-split">
+        <span>Zaduženo (prijemi): <b>${din(D.charged)}</b></span>
+        <span>Razduženo (prebačeno): <b>${din(D.paidOff)}</b></span>
+      </div>
+      ${D.anyEst ? '<div class="md-note">Stariji prijemi nemaju zapamćenu cenu, pa su računati po trenutnoj ceni.</div>' : ''}`;
+    const led = document.getElementById('debtLedger');
+    if (!led) return;
+    led.innerHTML = D.rows.length ? D.rows.slice().reverse().map(r => `
+      <div class="dl-row">
+        <span class="dl-date">${escapeHtml(r.date)}</span>
+        <span class="dl-text">${escapeHtml(r.text)}${r.est ? ' <i>(po trenutnoj ceni)</i>' : ''}</span>
+        <span class="dl-amt ${r.plus ? 'plus' : 'minus'}">${r.plus ? '+' + din(r.plus) : '−' + din(r.minus)}</span>
+        <span class="dl-bal">${din(r.bal)}</span>
+      </div>`).join('') : '<div class="notes-empty">~ još nema zaduženja ni razduženja ~</div>';
+  }
+
   function renderReceipts() {
+    try { renderMomDebt(); } catch (e) { console.error(e); }
     if (!document.getElementById('rpFrom').value) setReportRange('month'); else renderReport();
     const f = stockFigures();
     // KOLIKO JOŠ TREBA PORUČITI: ono što kupci čekaju, a nemaš na stanju
